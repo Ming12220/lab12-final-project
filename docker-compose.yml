@@ -1,0 +1,35 @@
+version: '3.8'
+
+services:
+  # Personal Website Service
+  personal-website:
+    build:
+      context: ./website
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    container_name: personal-website
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  # Todo Application Service
+  todo-app:
+    build:
+      context: ./todo-app
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    container_name: todo-app
+    restart: unless-stopped
+    volumes:
+      - todo-data:/data
+    networks:
+      - app-network
+
+volumes:
+  todo-data:
+
+networks:
+  app-network:
+    driver: bridge
