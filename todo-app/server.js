@@ -1,61 +1,78 @@
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
-const sqlite3 = require('sqlite3').verbose();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const DATA_FILE = '/data/todos.json';
 
 // Middleware
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Database setup
-const db = new sqlite3.Database('/data/todos.db');
-db.run(`CREATE TABLE IF NOT EXISTS todos (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  completed INTEGER DEFAULT 0,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-)`);
+// Helper: read todos from file
+function readTodos() {
+  try {
+    if (fs.existsSync(DATA_FILE)) {
+      return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    }
+  } catch (e) {
+    console.error('Error reading data file:', e.message);
+  }
+  return [];
+}
+
+// Helper: write todos to file
+function writeTodos(todos) {
+  const dir = path.dirname(DATA_FILE);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(DATA_FILE, JSON.stringify(todos, null, 2));
+}
 
 // API Routes
 app.get('/api/todos', (req, res) => {
-  db.all('SELECT * FROM todos ORDER BY created_at DESC', (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
+  const todos = readTodos();
+  res.json(todos.reverse());
 });
 
 app.post('/api/todos', (req, res) => {
   const { title } = req.body;
   if (!title) return res.status(400).json({ error: 'Title is required' });
-  db.run('INSERT INTO todos (title) VALUES (?)', [title], function(err) {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json({ id: this.lastID, title, completed: 0 });
-  });
+  
+  const todos = readTodos();
+  const newTodo = {
+    id: Date.now(),
+    title,
+    completed: false,
+    created_at: new Date().toISOString()
+  };
+  todos.push(newTodo);
+  writeTodos(todos);
+  res.json(newTodo);
 });
 
 app.put('/api/todos/:id', (req, res) => {
   const { id } = req.params;
   const { title, completed } = req.body;
-  let sql = 'UPDATE todos SET ';
-  const params = [];
-  if (title !== undefined) { sql += 'title = ?,'; params.push(title); }
-  if (completed !== undefined) { sql += 'completed = ?,'; params.push(completed); }
-  sql = sql.slice(0, -1) + ' WHERE id = ?';
-  params.push(id);
-  db.run(sql, params, (err) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json({ message: 'Updated' });
-  });
+  const todos = readTodos();
+  const todo = todos.find(t => t.id == id);
+  
+  if (!todo) return res.status(404).json({ error: 'Todo not found' });
+  
+  if (title !== undefined) todo.title = title;
+  if (completed !== undefined) todo.completed = completed;
+  writeTodos(todos);
+  res.json(todo);
 });
 
 app.delete('/api/todos/:id', (req, res) => {
   const { id } = req.params;
-  db.run('DELETE FROM todos WHERE id = ?', [id], (err) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json({ message: 'Deleted' });
-  });
+  let todos = readTodos();
+  todos = todos.filter(t => t.id != id);
+  writeTodos(todos);
+  res.json({ message: 'Deleted' });
 });
 
 app.listen(PORT, () => {
